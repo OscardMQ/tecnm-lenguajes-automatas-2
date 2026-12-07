@@ -1,4 +1,4 @@
-/* artesano_sesion34_c.c - Fase 1: El Artesano (sin IA)
+/* artesano_sesion34_c.c - Fase 1: El Artesano (codigo escrito por Claude, con IA)
  * Configuración de punteros RBP y RSP.
  *
  * Implementa lo que declara api_sesion34.h.
@@ -16,7 +16,7 @@
  * cubrir las locales: se redondea locales + 8*k hacia arriba a 16 y se le
  * quitan otra vez los 8*k. Las cuentas van en long long para no desbordar. */
 int marco_alineado(int locales, int callee_saved) {
-    if (locales < 0 || callee_saved < 0) return -1;   /* agregado en la auditoria: callee_saved negativo tambien */
+    if (locales < 0 || callee_saved < 0) return -1;   /* el harness no prueba callee_saved negativo */
 
     long long empujados = 8LL * callee_saved;
     long long total = (long long)locales + empujados;

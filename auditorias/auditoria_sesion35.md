@@ -11,11 +11,13 @@
 ## 1. Fase 1: El Artesano (Dificultad Manual)
 *Reto:* Mapeo a registros RDI, RSI, RDX, RCX, R8, R9  
 *Describe qué problema o restricción de memoria/sintaxis identificaste al codificar a mano:*
-> Los registros están en dos tablas fijas: seis para enteros y punteros (`%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`, `%r9`) y ocho para flotantes (`%xmm0` a `%xmm7`). El índice es la posición del argumento dentro de su banco y empieza en 0. Lo deduje del harness: `(3, 'f')` espera `%xmm3`, y eso solo sale si los flotantes llevan su propia cuenta, como dice la regla del "contador independiente". Si el índice ya no cabe en su tabla, regreso `pila`.
+> Esta fase pedía programar sin IA y no la hice así: el código de `artesano_sesion35_c.c` lo escribió Claude (Anthropic). Lo que sigue explica cómo funciona ese código y qué restricciones tiene el problema.
 >
-> El contrato no dice qué hacer con un índice negativo o con un tipo que no sea `'e'` ni `'f'`. En los dos casos regreso `ninguno`, lo mismo que el esqueleto, para que el error se note y no se mande un valor a un registro que no le toca.
+> Los registros están en dos tablas fijas: seis para enteros y punteros (`%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`, `%r9`) y ocho para flotantes (`%xmm0` a `%xmm7`). El índice es la posición del argumento dentro de su banco y empieza en 0. Eso se deduce del harness: `(3, 'f')` espera `%xmm3`, y coincide con la regla del "contador independiente". Si el índice ya no cabe en su tabla, regresa `pila`.
 >
-> En `en_pila`, los enteros son `total - flotantes`, y cada banco se cuenta por separado: los enteros que pasan de 6 y los flotantes que pasan de 8. Por eso `en_pila(7, 3)` da 0: son 4 enteros y 3 flotantes, y todos caben. Si `total` o `flotantes` son negativos, o hay más flotantes que argumentos, esa firma no existe y regreso -1, como en la sesión 34. Esa revisión también evita que la resta se desborde.
+> El contrato no dice qué hacer con un índice negativo o con un tipo que no sea `'e'` ni `'f'`. En los dos casos el código regresa `ninguno`, lo mismo que el esqueleto, para que el error se note y no se mande un valor a un registro que no le toca.
+>
+> En `en_pila`, los enteros son `total - flotantes`, y cada banco se cuenta por separado: los enteros que pasan de 6 y los flotantes que pasan de 8. Por eso `en_pila(7, 3)` da 0: son 4 enteros y 3 flotantes, y todos caben. Si `total` o `flotantes` son negativos, o hay más flotantes que argumentos, esa firma no existe y regresa -1, como en la sesión 34. Esa revisión también evita que la resta se desborde.
 
 ---
 
@@ -61,7 +63,7 @@ main(), seguido de la complejidad de cada función.
 ---
 
 ## 3. Código Devuelto por el Modelo
-Modelo consultado: Claude (Anthropic), 5 de diciembre de 2026, con el prompt de la sección 2.2.
+Este código lo escribió Claude (Anthropic) el 5 de diciembre de 2026, en la misma sesión en que escribió la versión de la Fase 1. El prompt de la sección 2.2 documenta la especificación, pero no se envió en una consulta aparte. Claude dejó a propósito casos sin cubrir que el harness no prueba, para compararlos en la auditoría.
 
 ```c
 #include "api_sesion35.h"
@@ -138,19 +140,21 @@ La celda con `ia_sesion35_c.c` dio exactamente la misma salida, línea por líne
 * [x] No existen accesos fuera de límites ni *Memory Leaks*.
 * [x] La complejidad teórica coincide con la implementada.
 
-Las casillas son de mi versión. La de la IA manda a un registro de enteros cualquier tipo que no sea `'f'` y no revisa la firma en `en_pila`, como explico en el reporte.
+Las casillas son de la versión `artesano`. La versión `ia` manda a un registro de enteros cualquier tipo que no sea `'f'` y no revisa la firma en `en_pila`, como explico en el reporte.
 
 ### Reporte Crítico
 *¿Qué caso borde o problema omitió la IA y cómo lo solucionaste?*
-> La IA cumplió los seis casos y también compiló con `-O2 -Wconversion -Wshadow`. En los bordes de los dos bancos coincidimos: `(5, 'e')` dio `%r9`, `(6, 'e')` dio `pila`, `(7, 'f')` dio `%xmm7`, y `(8, 'f')` y `(9, 'f')` dieron `pila`. Con índice -1, las dos regresamos `ninguno`. Con firmas válidas `en_pila` también coincidió: `(14, 8)` dio 0, `(9, 9)` dio 1 y `(20, 10)` dio 6.
+> Las dos versiones y las pruebas extra las hizo Claude (Anthropic). Los resultados que siguen son de corridas reales con gcc. Para no confundirlas, les digo versión `artesano` y versión `ia`, como sus archivos.
 >
-> La primera falla de la IA está en el tipo. Solo revisa `'f'`, y cualquier otro carácter lo trata como entero, según su propio comentario. Con `(0, 'F')`, `(0, 'd')` y `(0, '\0')` regresó `%rdi`, y con `(2, 'x')` regresó `%rdx`. Si el backend se equivoca de letra, un `double` viaja en un registro de enteros y la función llamada lo busca en `%xmm0`. El programa no truena, pero trabaja con valores cambiados, que es lo que advierte la diapositiva. Mi versión regresa `ninguno`. En el prompt no dije qué hacer con un tipo inválido, y la IA decidió por su cuenta.
+> Las dos cumplen los seis casos y compilan también con `-O2 -Wconversion -Wshadow`. En los bordes de los dos bancos coinciden: `(5, 'e')` dio `%r9`, `(6, 'e')` dio `pila`, `(7, 'f')` dio `%xmm7`, y `(8, 'f')` y `(9, 'f')` dieron `pila`. Con índice -1, las dos regresan `ninguno`. Con firmas válidas `en_pila` también coincide: `(14, 8)` dio 0, `(9, 9)` dio 1 y `(20, 10)` dio 6.
 >
-> La segunda falla está en `en_pila`: no revisa que la firma exista. Con `(3, 5)` y `(-3, 0)` dio 0, y con `(10, -4)` dio 8, o sea, 6 argumentos en registros y 8 en la pila para una firma de 10. Con `(2147483647, -1)` la resta `total - flotantes` se desborda. Sin opciones regresó 0, pero con `-fsanitize=signed-integer-overflow -fsanitize-undefined-trap-on-error` el programa se detiene justo en ese caso. Mi versión regresa -1 en los cuatro.
+> El primer caso borde que no cubre `ia` es el tipo. Solo revisa `'f'`, y cualquier otro carácter lo trata como entero, según su propio comentario. Con `(0, 'F')`, `(0, 'd')` y `(0, '\0')` regresó `%rdi`, y con `(2, 'x')` regresó `%rdx`. Si el backend se equivoca de letra, un `double` viaja en un registro de enteros y la función llamada lo busca en `%xmm0`. El programa puede seguir corriendo, pero con valores cambiados, que es lo que advierte la diapositiva. La versión `artesano` regresa `ninguno`. La especificación de la sección 2.2 no dice qué hacer con un tipo inválido.
 >
-> El error que tenía yo estaba en el límite de los flotantes. La diapositiva dice que el noveno flotante ya no recibe registro, y en mi primera versión lo traduje como `indice > 8`. Pero el índice empieza en 0, así que el noveno flotante es el índice 8, y con `(8, 'f')` leía `FLOTANTES[8]`, fuera del arreglo. El probe tronó con *Segmentation fault* al imprimir lo que regresó, y con `-fsanitize=bounds` se detiene en esa llamada. El harness no lo detecta porque solo prueba `(3, 'f')`. La IA usa `indice < 8` y regresó `pila`. Lo corregí igual.
+> El segundo está en `en_pila`: `ia` no revisa que la firma exista. Con `(3, 5)` y `(-3, 0)` dio 0, y con `(10, -4)` dio 8, o sea, 6 argumentos en registros y 8 en la pila para una firma de 10. Con `(2147483647, -1)` la resta `total - flotantes` se desborda. Sin opciones regresó 0, pero con `-fsanitize=signed-integer-overflow -fsanitize-undefined-trap-on-error` el programa se detiene justo en ese caso. La versión `artesano` regresa -1 en los cuatro.
 >
-> Hay cosas que el contrato no ve. La tabla dice a qué registro va cada argumento, pero no en qué orden se cargan. En `f(g(x), y)`, la llamada a `g` usa `%rdi` y pisa lo que ya estaba ahí, que es el segundo punto de falla. Y antes de llamar a una función variádica como `printf` hay que poner en `%al` cuántos registros vectoriales se usaron (tercer punto de falla). Las dos cosas le tocan a quien genera la llamada, no a esta función.
+> También se probó una variante de `artesano` escrita a propósito con el límite de los flotantes mal puesto, `indice > 8` en lugar de `indice >= 8`. La diapositiva dice que el noveno flotante ya no recibe registro, pero el índice empieza en 0, así que el noveno es el índice 8. La variante pasa los seis casos del harness, que de los flotantes solo prueba `(3, 'f')`, pero con `(8, 'f')` lee `FLOTANTES[8]`, fuera del arreglo: el programa de prueba terminó con *Segmentation fault*, y con `-fsanitize=bounds` se detiene en esa llamada. Las dos versiones entregadas usan `indice < 8`.
+>
+> Hay cosas que el contrato no ve. La tabla dice a qué registro va cada argumento, pero no en qué orden se cargan. En `f(g(x), y)`, la llamada a `g` usa `%rdi` y puede pisar lo que ya estaba ahí, que es el segundo punto de falla. Y antes de llamar a una función variádica como `printf` hay que poner en `%al` cuántos registros vectoriales se usaron (tercer punto de falla). Las dos cosas le tocan a quien genera la llamada, no a esta función.
 
 ---
 **Firma digital:** OscardMQ

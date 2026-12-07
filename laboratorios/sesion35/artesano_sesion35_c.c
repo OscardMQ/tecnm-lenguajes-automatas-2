@@ -1,4 +1,4 @@
-/* artesano_sesion35_c.c - Fase 1: El Artesano (sin IA)
+/* artesano_sesion35_c.c - Fase 1: El Artesano (codigo escrito por Claude, con IA)
  * Mapeo a registros RDI, RSI, RDX, RCX, R8, R9.
  *
  * Implementa lo que declara api_sesion35.h.
@@ -19,7 +19,7 @@ static const char *const FLOTANTES[8] = {"%xmm0", "%xmm1", "%xmm2", "%xmm3",
 const char *registro_argumento(int indice, char tipo) {
     if (indice < 0) return "ninguno";
     if (tipo == 'e') return indice < 6 ? ENTEROS[indice] : "pila";
-    if (tipo == 'f') return indice < 8 ? FLOTANTES[indice] : "pila";   /* corregido en la auditoria: el noveno flotante es el indice 8 */
+    if (tipo == 'f') return indice < 8 ? FLOTANTES[indice] : "pila";   /* el noveno flotante es el indice 8 */
     return "ninguno";
 }
 

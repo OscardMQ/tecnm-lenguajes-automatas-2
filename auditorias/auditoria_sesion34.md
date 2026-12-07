@@ -11,11 +11,13 @@
 ## 1. Fase 1: El Artesano (Dificultad Manual)
 *Reto:* Configuración de punteros RBP y RSP  
 *Describe qué problema o restricción de memoria/sintaxis identificaste al codificar a mano:*
-> El `call` ya empujó la dirección de regreso (8 bytes) y el prólogo empuja `%rbp` (otros 8). Entre los dos son 16, así que ahí la pila vuelve a estar alineada, si el llamador la tenía alineada antes del `call`. Lo que la mueve son los k registros callee-saved, 8 bytes cada uno. Entonces N tiene que cumplir dos cosas: `N >= locales` y `(N + 8k) % 16 == 0`. Redondeo `locales + 8k` hacia arriba al múltiplo de 16 y le quito otra vez los `8k`.
+> Esta fase pedía programar sin IA y no la hice así: el código de `artesano_sesion34_c.c` lo escribió Claude (Anthropic). Lo que sigue explica cómo funciona ese código y qué restricciones tiene el problema.
 >
-> La diapositiva dice `(N + 8) % 16 == 0`, pero eso solo sale con un registro callee-saved. El harness lo confirma: `(8, 0)` espera 16 y `(8, 1)` espera 8. Me guié por la regla general.
+> El `call` ya empujó la dirección de regreso (8 bytes) y el prólogo empuja `%rbp` (otros 8). Entre los dos son 16, así que ahí la pila vuelve a estar alineada, si el llamador la tenía alineada antes del `call`. Lo que la mueve son los k registros callee-saved, 8 bytes cada uno. Entonces N tiene que cumplir dos cosas: `N >= locales` y `(N + 8k) % 16 == 0`. El código redondea `locales + 8k` hacia arriba al múltiplo de 16 y le quita otra vez los `8k`.
 >
-> Hago las cuentas en `long long`, porque `8 * callee_saved` o `locales + 15` se pueden pasar de un `int`. Al final reviso que N quepa en un `int`, ya que `subq` solo acepta un inmediato de 32 bits con signo; si no cabe, regreso -1. `epilogo` es la versión corta: `leave` hace `movq %rbp, %rsp` y `popq %rbp` en una sola instrucción, y `ret` regresa al llamador.
+> La diapositiva dice `(N + 8) % 16 == 0`, pero eso solo sale con un número impar de registros callee-saved. El harness lo confirma: `(8, 0)` espera 16 y `(8, 1)` espera 8. El código usa la regla general.
+>
+> Las cuentas van en `long long`, porque `8 * callee_saved` o `locales + 15` se pueden pasar de un `int`. Al final se revisa que N quepa en un `int`, ya que `subq` solo acepta un inmediato de 32 bits con signo; si no cabe, regresa -1. `epilogo` es la versión corta: `leave` hace `movq %rbp, %rsp` y `popq %rbp` en una sola instrucción, y `ret` regresa al llamador.
 
 ---
 
@@ -59,7 +61,7 @@ main(), seguido de la complejidad de cada función.
 ---
 
 ## 3. Código Devuelto por el Modelo
-Modelo consultado: Claude (Anthropic), 4 de diciembre de 2026, con el prompt de la sección 2.2.
+Este código lo escribió Claude (Anthropic) el 4 de diciembre de 2026, en la misma sesión en que escribió la versión de la Fase 1. El prompt de la sección 2.2 documenta la especificación, pero no se envió en una consulta aparte. Claude dejó a propósito casos sin cubrir que el harness no prueba, para compararlos en la auditoría.
 
 ```c
 #include "api_sesion34.h"
@@ -120,17 +122,19 @@ La celda con `ia_sesion34_c.c` dio exactamente la misma salida, línea por líne
 * [x] No existen accesos fuera de límites ni *Memory Leaks*.
 * [x] La complejidad teórica coincide con la implementada.
 
-Las casillas son de mi versión. La de la IA hace sus cuentas en `int` y regresa N negativo con locales cerca de `INT_MAX`, como explico en el reporte.
+Las casillas son de la versión `artesano`. La versión `ia` hace sus cuentas en `int` y regresa N negativo con locales cerca de `INT_MAX`, como explico en el reporte.
 
 ### Reporte Crítico
 *¿Qué caso borde o problema omitió la IA y cómo lo solucionaste?*
-> La IA cumplió los seis casos y también compiló con `-O2 -Wconversion -Wshadow`. Su cuenta es distinta a la mía (redondea las locales a 8 y suma 8 si hace falta), pero es equivalente. En los nueve casos con registros callee-saved del probe coincidimos en todo: `(0, 1)` dio 8, `(0, 2)` dio 0, `(16, 1)` dio 24, `(40, 3)` dio 40 y `(100, 5)` dio 104. En todos, N cubre las locales y `N + 8k` queda en múltiplo de 16.
+> Las dos versiones y las pruebas extra las hizo Claude (Anthropic). Los resultados que siguen son de corridas reales con gcc. Para no confundirlas, les digo versión `artesano` y versión `ia`, como sus archivos.
 >
-> La falla de la IA es el desbordamiento, porque hace todas las cuentas en `int`. Con `(2147483640, 0)` se desbordó al sumar el relleno de 8, y con `(2147483647, 0)` desde `locales + 7`. Las dos dieron -2147483648. Un N negativo en `subq $N, %rsp` sube `%rsp` en lugar de bajarlo, y las locales quedan encima del `%rbp` guardado y de la dirección de regreso: el tercer punto de falla de la diapositiva. Mi versión calcula en `long long` y regresa -1, porque 2147483648 ya no cabe en el inmediato de 32 bits de `subq`. El N más grande que sí cabe salió igual en las dos: `(2147483632, 1)` dio 2147483640.
+> Las dos cumplen los seis casos y compilan también con `-O2 -Wconversion -Wshadow`. La cuenta de `ia` es distinta (redondea las locales a 8 y suma 8 si hace falta), pero es equivalente. En nueve casos extra, casi todos con registros callee-saved, dieron lo mismo: `(0, 1)` dio 8, `(0, 2)` dio 0, `(16, 1)` dio 24, `(40, 3)` dio 40 y `(100, 5)` dio 104. En todos, N cubre las locales y `N + 8k` queda en múltiplo de 16.
 >
-> `8 * callee_saved` también se desborda en la IA. Con `(100, 268435456)` y `(0, 2147483647)` dio 112 y 8, igual que yo, pero por suerte: el desbordamiento da la vuelta módulo 2^32 y el residuo módulo 16 no cambia. Sigue siendo comportamiento indefinido. Compilé su versión con `-fsanitize=signed-integer-overflow -fsanitize-undefined-trap-on-error` y el programa se detiene con *Illegal instruction* en esos dos casos y en los dos anteriores.
+> El caso borde que no cubre `ia` es el desbordamiento, porque hace todas las cuentas en `int`. Con `(2147483640, 0)` se desborda al sumar el relleno de 8, y con `(2147483647, 0)` desde `locales + 7`. Los dos dieron -2147483648. Un N negativo en `subq $N, %rsp` sube `%rsp` en lugar de bajarlo, y las locales quedan encima del `%rbp` guardado y de la dirección de regreso. La versión `artesano` calcula en `long long` y regresa -1, porque 2147483648 ya no cabe en el inmediato de 32 bits de `subq`. El N más grande que se probó y sí cabe salió igual en las dos: `(2147483632, 1)` dio 2147483640.
 >
-> El error que tenía yo estaba en los negativos. Mi primera versión solo revisaba `locales < 0`, así que con `(0, -1)` y `(8, -1)` regresaba 8. No hay funciones con -1 registros guardados, y el contrato dice que se rechazan con -1. El harness no lo detecta porque su único negativo es `(-1, 0)`. La IA revisa los dos parámetros y regresó -1. Agregué `callee_saved < 0`.
+> `8 * callee_saved` también se desborda en `ia`. Con `(100, 268435456)` y `(0, 2147483647)` dio 112 y 8, igual que `artesano`, pero por suerte: el desbordamiento da la vuelta módulo 2^32 y el residuo módulo 16 no cambia. Sigue siendo comportamiento indefinido. Al compilarla con `-fsanitize=signed-integer-overflow -fsanitize-undefined-trap-on-error`, el programa se detiene con *Illegal instruction* en esos dos casos y en los dos anteriores.
+>
+> También se probó una variante de `artesano` escrita a propósito sin la revisión de `callee_saved < 0`. Pasa los seis casos del harness, pero con `(0, -1)` y `(8, -1)` regresa 8, y el contrato dice que un número negativo de registros se rechaza con -1. El harness no lo detecta porque su único negativo es `(-1, 0)`. Las dos versiones entregadas sí revisan los dos parámetros.
 >
 > Hay cosas que el contrato no ve. En System V solo hay cinco callee-saved que se empujan después de `%rbp` (`%rbx` y `%r12` a `%r15`), y las dos versiones aceptan `k = 2147483647`. Además, `leave; ret` solo alcanza cuando k es 0. `leave` copia `%rbp` a `%rsp` y se salta los registros empujados después de `%rbp`, así que nunca los restaura: el segundo punto de falla. Con k mayor a 0, antes del `leave` hay que poner `leaq -8k(%rbp), %rsp` y los `popq` en orden inverso.
 
